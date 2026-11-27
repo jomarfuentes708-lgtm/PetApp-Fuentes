@@ -1,396 +1,395 @@
 import { useState, useEffect } from "react";
 
-const STORAGE_KEY = "pet_app_records_v1";
-
-const DEFAULT_IMAGE =
-  "https://images.unsplash.com/photo-1543466835-00a7907e9de1?auto=format&fit=crop&w=300&q=80";
-
-const INITIAL_PETS = [
+const CUSTOM_BREEDS = [
   {
-    id: 1,
-    name: "Mochi",
-    species: "Cat",
-    breed: "Puspin",
-    age: 1,
-    status: "Available",
-    image: "https://images.unsplash.com/photo-1514888286974-6c03e2ca1dba?auto=format&fit=crop&w=300&q=80",
-  },
-  {
-    id: 2,
-    name: "Bruno",
-    species: "Dog",
-    breed: "Aspin",
-    age: 2,
-    status: "Available",
-    image: "https://images.unsplash.com/photo-1587300003388-59208cc962cb?auto=format&fit=crop&w=300&q=80",
-  },
-  {
-    id: 3,
-    name: "Luna",
-    species: "Dog",
-    breed: "Shih Tzu",
-    age: 3,
-    status: "Adopted",
-    image: "https://images.unsplash.com/photo-1583511655857-d19b40a7a54e?auto=format&fit=crop&w=300&q=80",
+    label: "Bruno (Aspin)",
+    apiPath: "custom-bruno",
+    customImage:
+      "https://images.unsplash.com/photo-1587300003388-59208cc962cb?auto=format&fit=crop&w=800&q=80",
+    customDescription:
+      "Bruno is a friendly and loyal Aspin (Asong Pinoy) known for his cheerful energy, adaptability, and affectionate nature as a family companion.",
   },
 ];
 
-export default function App() {
-  const [pets, setPets] = useState(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEY);
-      return saved ? JSON.parse(saved) : INITIAL_PETS;
-    } catch {
-      return INITIAL_PETS;
-    }
-  });
+function formatBreedLabel(breed, subBreed = "") {
+  const combined = subBreed ? `${subBreed} ${breed}` : breed;
+  return combined
+    .split(" ")
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+    .join(" ");
+}
 
-  const [name, setName] = useState("");
-  const [species, setSpecies] = useState("Dog");
-  const [breed, setBreed] = useState("");
-  const [age, setAge] = useState("");
-  const [status, setStatus] = useState("Available");
-  const [image, setImage] = useState("");
-  const [editingId, setEditingId] = useState(null);
-  const [filterSpecies, setFilterSpecies] = useState("All");
-  const [search, setSearch] = useState("");
+function SearchIcon({ size = 18, color = "#94a3b8" }) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke={color}
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      style={{ display: "block", flexShrink: 0 }}
+      aria-hidden="true"
+    >
+      <circle cx="11" cy="11" r="8" />
+      <line x1="21" y1="21" x2="16.65" y2="16.65" />
+    </svg>
+  );
+}
+
+export default function App() {
+  const [allBreeds, setAllBreeds] = useState(CUSTOM_BREEDS);
+  const [query, setQuery] = useState("");
+  const [showDropdown, setShowDropdown] = useState(false);
+  const [selectedBreed, setSelectedBreed] = useState(null);
+  const [dogImage, setDogImage] = useState("");
+  const [description, setDescription] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
 
   useEffect(() => {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(pets));
-  }, [pets]);
+    const root = document.getElementById("root");
+    document.body.style.margin = "0";
+    document.body.style.background = "#ffffff";
+    if (root) {
+      root.style.maxWidth = "100%";
+      root.style.width = "100%";
+      root.style.margin = "0";
+      root.style.padding = "0";
+      root.style.border = "none";
+    }
+  }, []);
 
-  function resetForm() {
-    setName("");
-    setSpecies("Dog");
-    setBreed("");
-    setAge("");
-    setStatus("Available");
-    setImage("");
-    setEditingId(null);
-  }
-
-  function handleFileUpload(e) {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === "string") {
-        setImage(reader.result);
+  useEffect(() => {
+    async function loadBreeds() {
+      try {
+        const res = await fetch("https://dog.ceo/api/breeds/list/all");
+        const data = await res.json();
+        if (data.status === "success" && data.message) {
+          const list = [...CUSTOM_BREEDS];
+          Object.entries(data.message).forEach(([breed, subBreeds]) => {
+            if (Array.isArray(subBreeds) && subBreeds.length > 0) {
+              subBreeds.forEach((sub) => {
+                list.push({
+                  label: formatBreedLabel(breed, sub),
+                  apiPath: `${breed}/${sub}`,
+                });
+              });
+            } else {
+              list.push({
+                label: formatBreedLabel(breed),
+                apiPath: breed,
+              });
+            }
+          });
+          setAllBreeds(list);
+        }
+      } catch {
+        setError("Failed to load dog breed list. Check your internet connection.");
       }
-    };
-    reader.readAsDataURL(file);
+    }
+    loadBreeds();
+  }, []);
+
+  const filteredBreeds = query.trim()
+    ? allBreeds
+        .filter((item) =>
+          item.label.toLowerCase().includes(query.trim().toLowerCase())
+        )
+        .slice(0, 8)
+    : [];
+
+  async function fetchDescription(breedName) {
+    const candidates = [`${breedName} dog`, breedName];
+    for (const title of candidates) {
+      try {
+        const res = await fetch(
+          `https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(
+            title
+          )}`
+        );
+        if (res.ok) {
+          const data = await res.json();
+          if (data.extract && data.type !== "disambiguation") {
+            return data.extract;
+          }
+        }
+      } catch {
+        // try next candidate
+      }
+    }
+    return `The ${breedName} is a recognized dog breed known for its distinct traits, temperament, and companionship.`;
   }
 
-  function handleSubmit(e) {
-    e.preventDefault();
-    if (!name.trim() || !breed.trim() || age === "") return;
+  async function handleFetch(breedObj = null) {
+    const target =
+      breedObj ||
+      allBreeds.find(
+        (b) => b.label.toLowerCase() === query.trim().toLowerCase()
+      ) ||
+      filteredBreeds[0];
 
-    const petData = {
-      name: name.trim(),
-      species,
-      breed: breed.trim(),
-      age: Number(age),
-      status,
-      image: image.trim() || DEFAULT_IMAGE,
-    };
-
-    if (editingId !== null) {
-      setPets((prev) =>
-        prev.map((pet) => (pet.id === editingId ? { ...pet, ...petData } : pet))
-      );
-    } else {
-      setPets((prev) => [...prev, { id: Date.now(), ...petData }]);
+    if (!target) {
+      setError("Please select or type a valid dog breed.");
+      return;
     }
 
-    resetForm();
+    setQuery(target.label);
+    setShowDropdown(false);
+    setLoading(true);
+    setError("");
+
+    if (target.customImage) {
+      setSelectedBreed(target);
+      setDogImage(target.customImage);
+      setDescription(target.customDescription);
+      setLoading(false);
+      return;
+    }
+
+    try {
+      const [imgRes, descText] = await Promise.all([
+        fetch(`https://dog.ceo/api/breed/${target.apiPath}/images/random`),
+        fetchDescription(target.label),
+      ]);
+
+      const imgData = await imgRes.json();
+      if (imgData.status !== "success") {
+        throw new Error("Could not fetch dog photo.");
+      }
+
+      setSelectedBreed(target);
+      setDogImage(imgData.message);
+      setDescription(descText);
+    } catch {
+      setError("Could not fetch dog photo and details. Please try again.");
+    } finally {
+      setLoading(false);
+    }
   }
-
-  function handleEdit(pet) {
-    setEditingId(pet.id);
-    setName(pet.name);
-    setSpecies(pet.species);
-    setBreed(pet.breed);
-    setAge(String(pet.age));
-    setStatus(pet.status);
-    setImage(pet.image || "");
-  }
-
-  function handleDelete(id) {
-    setPets((prev) => prev.filter((pet) => pet.id !== id));
-    if (editingId === id) resetForm();
-  }
-
-  const filteredPets = pets.filter((pet) => {
-    const matchesSpecies = filterSpecies === "All" || pet.species === filterSpecies;
-    const matchesSearch =
-      pet.name.toLowerCase().includes(search.toLowerCase()) ||
-      pet.breed.toLowerCase().includes(search.toLowerCase());
-    return matchesSpecies && matchesSearch;
-  });
-
-  const inputStyle = {
-    padding: "0.55rem 0.7rem",
-    borderRadius: "6px",
-    border: "1px solid #cbd5e1",
-    fontSize: "0.95rem",
-  };
 
   return (
     <div
       style={{
-        maxWidth: "960px",
-        margin: "2rem auto",
-        padding: "0 1rem",
+        minHeight: "100vh",
+        width: "100%",
+        background: "#ffffff",
+        color: "#0f172a",
         fontFamily: "system-ui, -apple-system, sans-serif",
-        color: "#1e293b",
+        padding: "3rem 1rem",
+        boxSizing: "border-box",
       }}
     >
-      <h1 style={{ marginBottom: "1.5rem" }}>Pet App</h1>
-
-      <form
-        onSubmit={handleSubmit}
-        style={{
-          background: "#f8fafc",
-          border: "1px solid #e2e8f0",
-          borderRadius: "10px",
-          padding: "1.25rem",
-          marginBottom: "1.5rem",
-          display: "grid",
-          gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))",
-          gap: "0.75rem",
-        }}
-      >
-        <input
-          type="text"
-          placeholder="Pet name *"
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          required
-          style={inputStyle}
-        />
-        <select
-          value={species}
-          onChange={(e) => setSpecies(e.target.value)}
-          style={inputStyle}
-        >
-          <option value="Dog">Dog</option>
-          <option value="Cat">Cat</option>
-          <option value="Other">Other</option>
-        </select>
-        <input
-          type="text"
-          placeholder="Breed *"
-          value={breed}
-          onChange={(e) => setBreed(e.target.value)}
-          required
-          style={inputStyle}
-        />
-        <input
-          type="number"
-          min="0"
-          placeholder="Age (years) *"
-          value={age}
-          onChange={(e) => setAge(e.target.value)}
-          required
-          style={inputStyle}
-        />
-        <select
-          value={status}
-          onChange={(e) => setStatus(e.target.value)}
-          style={inputStyle}
-        >
-          <option value="Available">Available</option>
-          <option value="Adopted">Adopted</option>
-        </select>
-        <input
-          type="text"
-          placeholder="Image URL (optional)"
-          value={image}
-          onChange={(e) => setImage(e.target.value)}
-          style={inputStyle}
-        />
-
-        <div
+      <div style={{ maxWidth: "680px", margin: "0 auto", textAlign: "center" }}>
+        <h1
           style={{
-            gridColumn: "1 / -1",
-            display: "flex",
-            flexWrap: "wrap",
-            alignItems: "center",
-            justifyContent: "space-between",
-            gap: "0.75rem",
-            marginTop: "0.25rem",
+            fontSize: "2.35rem",
+            fontWeight: 700,
+            lineHeight: 1.2,
+            marginBottom: "0.6rem",
+            color: "#09090b",
           }}
         >
-          <label style={{ fontSize: "0.9rem", color: "#475569" }}>
-            Or upload photo:{" "}
-            <input type="file" accept="image/*" onChange={handleFileUpload} />
-          </label>
+          Discover Your Preferred Dog Breed
+        </h1>
+        <p style={{ color: "#64748b", marginTop: 0, marginBottom: "2rem" }}>
+          Search for a breed to see a photo and learn about it.
+        </p>
 
-          <div style={{ display: "flex", gap: "0.5rem" }}>
-            <button
-              type="submit"
+        {/* Search + Fetch Box */}
+        <div style={{ position: "relative", marginBottom: "1.25rem" }}>
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              border: "1px solid #e2e8f0",
+              borderRadius: "12px",
+              padding: "0.45rem 0.5rem 0.45rem 0.9rem",
+              boxShadow: "0 2px 8px rgba(15, 23, 42, 0.05)",
+              background: "#fff",
+            }}
+          >
+            <span style={{ marginRight: "0.65rem", display: "flex", alignItems: "center" }}>
+              <SearchIcon size={18} color="#94a3b8" />
+            </span>
+            <input
+              type="text"
+              placeholder="Search a dog breed..."
+              value={query}
+              onFocus={() => setShowDropdown(true)}
+              onChange={(e) => {
+                setQuery(e.target.value);
+                setShowDropdown(true);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  handleFetch();
+                }
+              }}
               style={{
-                background: "#2563eb",
-                color: "#fff",
+                flex: 1,
                 border: "none",
-                borderRadius: "6px",
-                padding: "0.55rem 1.1rem",
+                outline: "none",
+                fontSize: "1rem",
+                color: "#0f172a",
+              }}
+            />
+            <button
+              type="button"
+              onClick={() => handleFetch()}
+              disabled={loading}
+              style={{
+                background: "#09090b",
+                color: "#ffffff",
+                border: "none",
+                borderRadius: "8px",
+                padding: "0.65rem 1.25rem",
                 fontWeight: 600,
+                fontSize: "0.95rem",
                 cursor: "pointer",
               }}
             >
-              {editingId !== null ? "Update Pet" : "Add Pet"}
+              {loading ? "Fetching..." : "Fetch"}
             </button>
-            {editingId !== null && (
-              <button
-                type="button"
-                onClick={resetForm}
-                style={{
-                  background: "#e2e8f0",
-                  color: "#1e293b",
-                  border: "none",
-                  borderRadius: "6px",
-                  padding: "0.55rem 1rem",
-                  cursor: "pointer",
-                }}
-              >
-                Cancel
-              </button>
-            )}
           </div>
-        </div>
-      </form>
 
-      <div
-        style={{
-          display: "flex",
-          flexWrap: "wrap",
-          gap: "0.75rem",
-          marginBottom: "1.25rem",
-        }}
-      >
-        <input
-          type="text"
-          placeholder="Search by name or breed..."
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          style={{ ...inputStyle, flex: "1 1 240px" }}
-        />
-        <select
-          value={filterSpecies}
-          onChange={(e) => setFilterSpecies(e.target.value)}
-          style={inputStyle}
-        >
-          <option value="All">All Species</option>
-          <option value="Dog">Dog</option>
-          <option value="Cat">Cat</option>
-          <option value="Other">Other</option>
-        </select>
-      </div>
-
-      {filteredPets.length === 0 ? (
-        <p style={{ textAlign: "center", color: "#64748b", padding: "2rem" }}>
-          No pets found.
-        </p>
-      ) : (
-        <div
-          style={{
-            display: "grid",
-            gridTemplateColumns: "repeat(auto-fill, minmax(230px, 1fr))",
-            gap: "1rem",
-          }}
-        >
-          {filteredPets.map((pet) => (
+          {/* Breed Suggestions Dropdown */}
+          {showDropdown && filteredBreeds.length > 0 && (
             <div
-              key={pet.id}
               style={{
+                position: "absolute",
+                top: "calc(100% + 6px)",
+                left: 0,
+                right: 0,
+                background: "#ffffff",
                 border: "1px solid #e2e8f0",
-                borderRadius: "10px",
+                borderRadius: "12px",
+                boxShadow: "0 10px 25px rgba(15, 23, 42, 0.08)",
+                textAlign: "left",
+                zIndex: 20,
                 overflow: "hidden",
-                background: "#fff",
-                boxShadow: "0 1px 3px rgba(0,0,0,0.06)",
               }}
             >
+              {filteredBreeds.map((item) => (
+                <button
+                  key={item.apiPath}
+                  type="button"
+                  onClick={() => handleFetch(item)}
+                  style={{
+                    display: "block",
+                    width: "100%",
+                    textAlign: "left",
+                    padding: "0.7rem 1rem",
+                    border: "none",
+                    borderBottom: "1px solid #f1f5f9",
+                    background: "#ffffff",
+                    color: "#1e293b",
+                    fontSize: "0.95rem",
+                    cursor: "pointer",
+                  }}
+                  onMouseEnter={(e) =>
+                    (e.currentTarget.style.background = "#f8fafc")
+                  }
+                  onMouseLeave={(e) =>
+                    (e.currentTarget.style.background = "#ffffff")
+                  }
+                >
+                  {item.label}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {error && (
+          <p style={{ color: "#dc2626", fontSize: "0.9rem", marginBottom: "1rem" }}>
+            {error}
+          </p>
+        )}
+
+        {/* Result Card */}
+        <div
+          style={{
+            border: "1px solid #e2e8f0",
+            borderRadius: "14px",
+            padding: selectedBreed && dogImage ? "1.5rem" : "3.5rem 1.5rem",
+            background: "#ffffff",
+            boxShadow: "0 2px 8px rgba(15, 23, 42, 0.04)",
+            textAlign: selectedBreed && dogImage ? "left" : "center",
+          }}
+        >
+          {!selectedBreed || !dogImage ? (
+            <div style={{ color: "#64748b", display: "flex", flexDirection: "column", alignItems: "center" }}>
+              <div style={{ marginBottom: "0.6rem" }}>
+                <SearchIcon size={24} color="#94a3b8" />
+              </div>
+              <p style={{ margin: 0, fontSize: "0.95rem" }}>
+                Your dog photo and breed description will appear here.
+              </p>
+            </div>
+          ) : (
+            <div>
               <img
-                src={pet.image || DEFAULT_IMAGE}
-                alt={pet.name}
-                onError={(e) => {
-                  e.currentTarget.src = DEFAULT_IMAGE;
-                }}
+                src={dogImage}
+                alt={selectedBreed.label}
                 style={{
                   width: "100%",
-                  height: "170px",
+                  maxHeight: "380px",
                   objectFit: "cover",
+                  borderRadius: "10px",
+                  marginBottom: "1.25rem",
                   display: "block",
                 }}
               />
-              <div style={{ padding: "0.9rem" }}>
-                <div
-                  style={{
-                    display: "flex",
-                    justifyContent: "space-between",
-                    alignItems: "center",
-                    marginBottom: "0.35rem",
-                  }}
-                >
-                  <strong style={{ fontSize: "1.1rem" }}>{pet.name}</strong>
-                  <span
-                    style={{
-                      fontSize: "0.75rem",
-                      fontWeight: 600,
-                      padding: "0.2rem 0.55rem",
-                      borderRadius: "999px",
-                      background:
-                        pet.status === "Available" ? "#dcfce7" : "#fef3c7",
-                      color:
-                        pet.status === "Available" ? "#166534" : "#92400e",
-                    }}
-                  >
-                    {pet.status}
-                  </span>
-                </div>
-                <p style={{ margin: "0.2rem 0", color: "#475569", fontSize: "0.9rem" }}>
-                  {pet.species} • {pet.breed}
-                </p>
-                <p style={{ margin: "0.2rem 0 0.85rem", color: "#64748b", fontSize: "0.85rem" }}>
-                  Age: {pet.age} {pet.age === 1 ? "year" : "years"}
-                </p>
-                <div style={{ display: "flex", gap: "0.5rem" }}>
+              <div
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  gap: "0.75rem",
+                  marginBottom: "0.65rem",
+                }}
+              >
+                <h2 style={{ margin: 0, fontSize: "1.45rem", color: "#09090b" }}>
+                  {selectedBreed.label}
+                </h2>
+                {!selectedBreed.customImage && (
                   <button
                     type="button"
-                    onClick={() => handleEdit(pet)}
+                    onClick={() => handleFetch(selectedBreed)}
+                    disabled={loading}
                     style={{
-                      flex: 1,
-                      padding: "0.4rem",
-                      borderRadius: "6px",
+                      background: "#f1f5f9",
+                      color: "#0f172a",
                       border: "1px solid #cbd5e1",
-                      background: "#fff",
+                      borderRadius: "8px",
+                      padding: "0.45rem 0.85rem",
+                      fontSize: "0.85rem",
+                      fontWeight: 500,
                       cursor: "pointer",
                     }}
                   >
-                    Edit
+                    New Photo
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => handleDelete(pet.id)}
-                    style={{
-                      flex: 1,
-                      padding: "0.4rem",
-                      borderRadius: "6px",
-                      border: "none",
-                      background: "#fee2e2",
-                      color: "#b91c1c",
-                      cursor: "pointer",
-                    }}
-                  >
-                    Delete
-                  </button>
-                </div>
+                )}
               </div>
+              <p
+                style={{
+                  margin: 0,
+                  color: "#475569",
+                  lineHeight: 1.6,
+                  fontSize: "0.95rem",
+                }}
+              >
+                {description}
+              </p>
             </div>
-          ))}
+          )}
         </div>
-      )}
+      </div>
     </div>
   );
 }
